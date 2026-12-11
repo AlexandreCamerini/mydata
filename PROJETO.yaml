@@ -1,0 +1,31 @@
+# Ficha do projeto (esteira Semente). Fonte única que o zelador lê.
+# Preenchida em 11/12/2026 com o que o repo e a auditoria mostram. "a confirmar" = decisão do Alex.
+# Repo público: esta ficha não leva segredo nem valor de custo sensível.
+nome: mydata
+marca: mydata
+status: ativo
+papel: infra-compartilhada    # API de dados de mercado usada pelo Boris e outros apps
+dono_decisoes: Alex
+repo: { visibilidade: publico, branch: main }   # a confirmar: checklist P1 pede privado salvo decisão registrada
+plataforma: [servico, web]
+orquestrador: gsd
+infra:
+  railway_projeto: mydata
+  servicos: [mydata, mydata-cron, Postgres]   # mcp e semente-id moram no mesmo projeto Railway, com repos/deploys próprios
+  deploy: github              # mydata e mydata-cron ligados a este repo (main); "Wait for CI" a confirmar
+  ambientes: [production]
+  dominios: [mydata.semente.dev, mydata.acamerini.app]
+  healthcheck: /health
+dados:
+  bancos: [{ tipo: postgres, servico: Postgres, backup: nenhum, teste_restauracao: nenhum }]   # meta: diario+semanal e restauração mensal
+  volumes: []
+jobs_agendados:
+  - { nome: mydata-cron, onde: railway-cron, cron: "0 6 * * *", timeout_min: null, alerta_se_atrasar_h: 26 }
+custo:
+  teto_mensal_usd: null       # a confirmar
+  alerta_em: [0.6, 0.8]
+monitoracao:
+  uptime: [https://mydata.semente.dev/health]
+  railway_monitors: []        # nenhum criado ainda
+robots: null                  # API, sem página pública para buscador; a confirmar
+segredos_rotacionar_em_dias: 180

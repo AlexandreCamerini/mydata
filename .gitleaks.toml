@@ -1,0 +1,19 @@
+# Regras padrão do gitleaks + chaves que já vazaram neste portfólio
+[extend]
+useDefault = true
+
+[[rules]]
+id = "anthropic-api-key"
+description = "Chave da API da Anthropic"
+regex = '''sk-ant-[a-zA-Z0-9_\-]{20,}'''
+keywords = ["sk-ant-"]
+
+[[rules]]
+id = "env-versionado"
+description = "Arquivo .env real versionado"
+path = '''(^|/)\.[a-z0-9\-]*\.?env$'''
+regex = '''(?i)(secret|token|password|key)\s*=\s*\S{12,}'''
+
+[allowlist]
+paths = ['''\.env\.example$''', '''(^|/)tests?/fixtures/''']
+regexes = ['''FAKE''', '''SEGREDO''', '''placeholder''']
