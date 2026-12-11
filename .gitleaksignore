@@ -1,0 +1,3 @@
+# Achados do gitleaks já revisados como dados de teste ou de demonstração (11/12/2026).
+# Um por linha: commit:arquivo:regra:linha. Achado novo fora desta lista volta a reprovar o CI.
+5fe986958650384f83b6d564bacbb2796ed82e73:tests/test_acesso.py:generic-api-key:226
