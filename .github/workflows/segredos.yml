@@ -1,0 +1,28 @@
+# Varredura de segredos da esteira Semente (auditoria de 11/12/2026).
+# Roda o gitleaks no HISTÓRICO INTEIRO do repositório, não só nos commits do PR,
+# porque um segredo apagado depois continua no git. Saída sempre com --redact:
+# o valor nunca aparece no log (importante em repo público, onde o log é público).
+# Grátis: runner Linux, sem ação paga e sem licença (usa o binário oficial em contêiner).
+name: segredos
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+concurrency:
+  group: segredos-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  gitleaks:
+    name: segredos (gitleaks, histórico inteiro)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: gitleaks
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/repo" ghcr.io/gitleaks/gitleaks:v8.21.2 \
+            git /repo --config /repo/.gitleaks.toml --redact --verbose --no-banner
