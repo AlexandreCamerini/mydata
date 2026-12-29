@@ -263,6 +263,100 @@ def test_cadeia_de_opcoes_nao_duplica_com_duas_origens(sink_bvbg):
     assert linhas[0]["strike_cadastro"] == pytest.approx(66.19)
 
 
+def _semear_opcoes_e_cadastro(sink) -> list[tuple]:
+    """Oito opções, uma para cada situação do cadastro, e o par esperado
+    (estilo, strike): atributo a atributo, o BVBG vence e o CSV cobre o nulo."""
+    bvbg, csv = "b3_instrumentos_bvbg", "b3_instrumentos"
+    casos = [
+        # contrato, linha do BVBG, linha do CSV, esperado
+        ("OPCAA1", ("EURO", 10.0), ("AMER", 11.0), ("EURO", 10.0)),
+        ("OPCAA2", ("EURO", 10.0), None, ("EURO", 10.0)),
+        ("OPCAA3", None, ("AMER", 11.0), ("AMER", 11.0)),
+        ("OPCAA4", None, None, (None, None)),
+        ("OPCAA5", (None, 10.0), ("AMER", 11.0), ("AMER", 10.0)),
+        ("OPCAA6", ("EURO", None), ("AMER", 11.0), ("EURO", 11.0)),
+        ("OPCAA7", (None, None), ("AMER", 11.0), ("AMER", 11.0)),
+        ("OPCAA8", (None, None), (None, None), (None, None)),
+    ]
+    for contrato, do_bvbg, do_csv, _ in casos:
+        sink.executar(
+            "INSERT INTO fato_negociacao (captura_id, fonte_arquivo, "
+            " origem_dataset, dt_pregao, codneg, tp_mercado, cod_bdi, "
+            " prazo_termo, ticker_objeto, dt_vencimento, preco_exercicio, "
+            " prazo_anos) VALUES (0,'x','b3_cotahist','2026-11-18',?,'070',"
+            " '078','000','OPCA4','2027-01-15', 9.5, 0.2)", (contrato,))
+        for origem, valores in ((bvbg, do_bvbg), (csv, do_csv)):
+            if valores is None:
+                continue
+            sink.executar(
+                "INSERT INTO dim_instrumento (captura_id, fonte_arquivo, "
+                " origem_dataset, ticker, dt_referencia, estilo_exercicio, "
+                " preco_exercicio) VALUES (0,'x',?,?,'2026-11-18',?,?)",
+                (origem, contrato, *valores))
+    # Origem que a vista não conhece não pode entrar nem duplicar.
+    sink.executar(
+        "INSERT INTO dim_instrumento (captura_id, fonte_arquivo, "
+        " origem_dataset, ticker, dt_referencia, estilo_exercicio, "
+        " preco_exercicio) VALUES (0,'x','outra_fonte','OPCAA4','2026-11-18',"
+        " 'EURO', 99.0)")
+    publicacao.publicar(sink)
+    return [(contrato, *esperado) for contrato, _, _, esperado in casos]
+
+
+def test_cadeia_resolve_o_cadastro_por_atributo_como_a_agregacao(sink_cvm):
+    """`gold_opcoes` juntava uma agregação do cadastro inteiro por ticker. As
+    duas junções pela identidade têm de dar o mesmo, inclusive com origem
+    faltando e com valor nulo em uma delas."""
+    esperado = _semear_opcoes_e_cadastro(sink_cvm)
+
+    def pares(sql: str) -> list[tuple]:
+        return [(r["contrato"], r["estilo_exercicio"],
+                 None if r["strike_cadastro"] is None else float(r["strike_cadastro"]))
+                for r in sink_cvm.consultar(sql)]
+
+    publicado = pares("SELECT contrato, estilo_exercicio, strike_cadastro "
+                      "FROM gold_opcoes ORDER BY contrato")
+    assert publicado == esperado
+    # A definição anterior, escrita aqui como referência.
+    maior = ("MAX(CASE WHEN origem_dataset = '{o}' THEN {c} END)")
+    resolver = "COALESCE({}, {})"
+    estilo, strike = (
+        resolver.format(maior.format(o="b3_instrumentos_bvbg", c=c),
+                        maior.format(o="b3_instrumentos", c=c))
+        for c in ("estilo_exercicio", "preco_exercicio"))
+    assert publicado == pares(
+        "SELECT n.codneg AS contrato, i.estilo_exercicio, i.strike_cadastro "
+        "FROM fato_negociacao n LEFT JOIN ("
+        f" SELECT ticker, {estilo} AS estilo_exercicio, {strike} AS strike_cadastro"
+        "  FROM dim_instrumento GROUP BY ticker) i ON i.ticker = n.codneg "
+        "WHERE n.tp_mercado IN ('070','080') ORDER BY n.codneg")
+
+
+def test_cadeia_nao_agrega_o_cadastro_inteiro(sink_cvm):
+    """Só no Postgres, que é onde o custo aparece: a agregação lia as centenas
+    de milhares de linhas do cadastro para devolver uma cadeia."""
+    if sink_cvm.dialeto != "postgres":
+        pytest.skip("o plano que interessa é o do dialeto de produção")
+    _semear_opcoes_e_cadastro(sink_cvm)
+    # Em tabela de oito linhas o Postgres varre por ser mais barato; sem essa
+    # opção, o plano mostra o caminho que ele usa com a tabela cheia.
+    sink_cvm.executar("SET enable_seqscan = off")
+    try:
+        def plano(sql: str) -> str:
+            return "\n".join(r["QUERY PLAN"] for r in sink_cvm.consultar(
+                f"EXPLAIN (COSTS OFF) {sql}"))
+
+        cadeia = plano("SELECT * FROM gold_opcoes WHERE ticker_objeto = 'OPCA4' "
+                       "AND dt_pregao = '2026-11-18'")
+        assert "Aggregate" not in cadeia
+        assert "ux_dim_instrumento_identidade" in cadeia
+        # Saber o último pregão não depende do cadastro: a junção some.
+        assert "dim_instrumento" not in plano(
+            "SELECT max(dt_pregao) FROM gold_opcoes WHERE ticker_objeto = 'OPCA4'")
+    finally:
+        sink_cvm.executar("RESET enable_seqscan")
+
+
 def test_recomputar_reproduz_as_duas_origens(sink_bvbg):
     """O bronze em CSV continua recomputável depois da troca de fonte — é por
     isso que o BVBG é dataset novo, e não versão nova do antigo."""
