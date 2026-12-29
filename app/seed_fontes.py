@@ -1104,31 +1104,25 @@ VISTAS = [
                -- `LEFT JOIN` de propósito: sem o cadastro carregado a coluna
                -- fica nula e a cadeia continua respondendo. Um `JOIN` faria a
                -- ausência de uma fonte auxiliar apagar a classe principal.
-               i.estilo_exercicio,
+               COALESCE(b.estilo_exercicio, c.estilo_exercicio)
+                 AS estilo_exercicio,
                -- O strike que a B3 declara no cadastro, ao lado do que veio do
                -- pregão. Divergência entre os dois é correção por provento
                -- capturada em momentos diferentes, e vê-la é o ponto.
-               i.preco_exercicio AS strike_cadastro,
+               COALESCE(b.preco_exercicio, c.preco_exercicio)
+                 AS strike_cadastro,
                n.captura_id, n.fonte_arquivo, n.publicado_em_versao
         FROM fato_negociacao n
-        -- Uma linha por ticker. O cadastro tem duas origens desde 13/11/2026
-        -- (ADR-26); juntar direto na tabela duplicaria toda opção cadastrada
-        -- nas duas. Mesma precedência da classe: o BVBG.028 primeiro.
-        LEFT JOIN (
-            SELECT ticker,
-                   COALESCE(
-                     MAX(CASE WHEN origem_dataset = 'b3_instrumentos_bvbg'
-                              THEN estilo_exercicio END),
-                     MAX(CASE WHEN origem_dataset = 'b3_instrumentos'
-                              THEN estilo_exercicio END)) AS estilo_exercicio,
-                   COALESCE(
-                     MAX(CASE WHEN origem_dataset = 'b3_instrumentos_bvbg'
-                              THEN preco_exercicio END),
-                     MAX(CASE WHEN origem_dataset = 'b3_instrumentos'
-                              THEN preco_exercicio END)) AS preco_exercicio
-            FROM dim_instrumento
-            GROUP BY ticker
-        ) i ON i.ticker = n.codneg
+        -- O cadastro tem duas origens desde 13/11/2026 (ADR-26), e a mesma
+        -- precedência da classe vale aqui: o BVBG.028 primeiro. Uma junção por
+        -- origem, cada uma pela identidade física (ticker, origem_dataset),
+        -- que é única: não duplica a opção e lê só os contratos pedidos.
+        -- Agregar por ticker dava o mesmo resultado lendo o cadastro inteiro
+        -- a cada consulta.
+        LEFT JOIN dim_instrumento b
+          ON b.ticker = n.codneg AND b.origem_dataset = 'b3_instrumentos_bvbg'
+        LEFT JOIN dim_instrumento c
+          ON c.ticker = n.codneg AND c.origem_dataset = 'b3_instrumentos'
         WHERE n.tp_mercado IN ('070', '080')
           AND n.publicado_em_versao IS NOT NULL
           AND n.publicado_em_versao <= {V}

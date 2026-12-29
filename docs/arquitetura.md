@@ -1471,6 +1471,10 @@ diverge em 48 opções cujo objeto não está no arquivo e que ficam com a raiz;
 - `gold_opcoes` deixa de juntar direto em `dim_instrumento`: com duas
   origens, a junção duplicaria a opção. Junta numa subconsulta com uma linha
   por ticker e a mesma precedência.
+  *Revisto em 2026-12-29:* a subconsulta agregava o cadastro inteiro a cada
+  consulta. São agora duas junções, uma por origem, pela identidade física
+  (`ticker`, `origem_dataset`), com o mesmo resultado. A garantia de não
+  duplicar passou a ser o índice único `ux_dim_instrumento_identidade`.
 - `gold_instrumento_b3` passa a existir (gerada), e a travessia
   `negociacao_cadastro` passa a ter vista para ler.
 - Uso pessoal, como o ADR-18 e o ADR-20: a fonte muda de formato, não de
